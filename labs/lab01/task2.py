@@ -1,9 +1,3 @@
-import os
-import sys
-
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../")))
-from shared.student import STUDENT_NAME, VARIANT_NUMBER
-
 
 def main():
     users = {
@@ -55,7 +49,6 @@ def main():
     security_levels = ("Unrestricted", "Limited", "Sensitive", "Classified")
     blocked_users = {"temp_worker", "fired_employee", "compromised_acc"}
 
-    print(f"\n{STUDENT_NAME} (Варіант {VARIANT_NUMBER})")
     print(" " * 14 + "Система доступу")
 
     print(f"{'Ресурс системи':<25} | {'Рівень безпеки':<15}")

@@ -6,9 +6,7 @@ import sys
 from datetime import datetime, timezone
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../')))
-from shared.student import STUDENT_NAME, VARIANT_NUMBER
-
-print(f"\n{STUDENT_NAME} (Варіант {VARIANT_NUMBER})")
+from shared.student import VARIANT_NUMBER
 
 class ValidationError(Exception):
     pass
@@ -27,7 +25,7 @@ def generate_hash(password: str, salt: str = "00000") -> str:
     return hashlib.sha1((password + salt).encode('utf-8')).hexdigest()
 
 def log_event(func):
-    """Декоратор для логування подій авторизації у JSON."""
+    """Декоратор для логування подій авторизації у JSON з локальною обробкою помилок."""
     def wrapper(username, password):
         result_status = "failure"
         try:
@@ -45,19 +43,25 @@ def log_event(func):
                 "kwargs": {}
             }
             log_file_path = os.path.join(os.path.dirname(__file__), 'data', 'log.json')
-            
             logs = []
-            if os.path.exists(log_file_path):
-                with open(log_file_path, 'r', encoding='utf-8') as f:
-                    try:
-                        logs = json.load(f)
-                    except json.JSONDecodeError:
-                        pass
             
-            logs.append(log_entry)
-            
-            with open(log_file_path, 'w', encoding='utf-8') as f:
-                json.dump(logs, f, indent=4, ensure_ascii=False)
+            try:
+                if os.path.exists(log_file_path):
+                    with open(log_file_path, 'r', encoding='utf-8') as f:
+                        try:
+                            logs = json.load(f)
+                        except json.JSONDecodeError:
+                            pass
+                
+                logs.append(log_entry)
+                
+                with open(log_file_path, 'w', encoding='utf-8') as f:
+                    json.dump(logs, f, indent=4, ensure_ascii=False)
+            except FileNotFoundError:
+                print("Помилка логування: Папку 'data' не знайдено.")
+            except OSError as e:
+                print(f"Помилка запису логів: {e}")
+                
     return wrapper
 
 def create_user(username, password):
@@ -66,33 +70,43 @@ def create_user(username, password):
     return (username, hash_value)
 
 def create_users(users_list):
-    """Створює базу даних у CSV файлі."""
+    """Створює базу даних у CSV файлі з локальною обробкою помилок."""
     data_dir = os.path.join(os.path.dirname(__file__), 'data')
-    os.makedirs(data_dir, exist_ok=True)
     
-    csv_file_path = os.path.join(data_dir, 'users.csv')
-    print("Реєстрація")
-    with open(csv_file_path, 'w', newline='', encoding='utf-8') as f:
-        writer = csv.writer(f)
-        writer.writerow(['логін', 'хеш_пароля'])
-        for u, p in users_list:
-            try:
-                writer.writerow(create_user(u, p))
-            except ValidationError as e:
-                print(f"Відхилено реєстрацію користувача {u}: {e}")
-            except ValueError as e:
-                print(f"Відхилено реєстрацію користувача {u}: {e}")
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        csv_file_path = os.path.join(data_dir, 'users.csv')
+        
+        with open(csv_file_path, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            writer.writerow(['логін', 'хеш_пароля'])
+            for u, p in users_list:
+                try:
+                    writer.writerow(create_user(u, p))
+                except ValidationError as e:
+                    print(f"Відхилено реєстрацію користувача {u}: {e}")
+                except ValueError as e:
+                    print(f"Відхилено реєстрацію користувача {u}: {e}")
+    except OSError as e:
+        print(f"Критична помилка збереження файлу бази даних: {e}")
 
 def read_db():
-    """Зчитує користувачів з CSV."""
+    """Зчитує користувачів з CSV з локальною обробкою помилок."""
     users_db = []
     csv_file_path = os.path.join(os.path.dirname(__file__), 'data', 'users.csv')
-    with open(csv_file_path, 'r', encoding='utf-8') as f:
-        reader = csv.reader(f)
-        next(reader) 
-        for row in reader:
-            if row:
-                users_db.append(row)
+    
+    try:
+        with open(csv_file_path, 'r', encoding='utf-8') as f:
+            reader = csv.reader(f)
+            next(reader) 
+            for row in reader:
+                if row:
+                    users_db.append(row)
+    except FileNotFoundError:
+        print("Попередження: Базу даних users.csv не знайдено.")
+    except OSError as e:
+        print(f"Помилка читання файлу: {e}")
+        
     return users_db
 
 @log_event
@@ -125,28 +139,22 @@ def main():
         ("dev", "Developer##")
     )
     
-    try:
-        create_users(users_to_register)
+    create_users(users_to_register)
+    
+    db = read_db()
+    print(f"\n{'-'*60}")
+    print(f"{'Логін':<15} | {'Хеш пароля (sha1 + сіль)'}")
+    print(f"{'-'*60}")
+    for user, hsh in db:
+        print(f"{user:<15} | {hsh[:32]}...")
         
-        db = read_db()
-        print(f"\n{'-'*60}")
-        print(f"{'Логін':<15} | {'Хеш пароля (sha1 + сіль)'}")
-        print(f"{'-'*60}")
-        for user, hsh in db:
-            print(f"{user:<15} | {hsh[:32]}...")
-            
-        print("\n--- Тестування автентифікації ---")
+    print("\n--- Тестування автентифікації ---")
+    
+    try:
         print(f"Вхід admin (правильно): {'Успіх' if login('admin', 'SuperSecure123') else 'Відмова'}")
         print(f"Вхід user1 (неправильно): {'Успіх' if login('user1', 'WrongPass') else 'Відмова'}")
-        
-    except FileNotFoundError as e:
-        print(f"Помилка: Файл не знайдено - {e}")
-    except PermissionError as e:
-        print(f"Помилка: Немає прав доступу - {e}")
-    except OSError as e:
-        print(f"Помилка вводу/виводу - {e}")
     except ValueError as e:
-        print(f"Помилка значення: {e}")
+        print(f"Помилка автентифікації: {e}")
 
 if __name__ == "__main__":
     main()
