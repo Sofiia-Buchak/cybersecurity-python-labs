@@ -1,4 +1,3 @@
-
 def main():
     users = {
         "security_chief": {
